@@ -15,6 +15,7 @@ interface Props {
 const { lang, path, title, description, intro, connection } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const root = lang === "ja" ? `${base}ja/` : base;
+const isDji = path === "osmo-pocket/";
 const t = {
   en: {
     steps: "Connect, select, and export",
@@ -29,6 +30,14 @@ const t = {
     caption: "Select the files you want to save to your phone.",
     help: "USB import and folder access",
     install: "Get Hikkonuki on Google Play",
+    noticeTitle: isDji
+      ? "This is not a guide for the official DJI Mimo app"
+      : "This is not a guide for the official Insta360 app",
+    noticeBody: isDji
+      ? "Hikkonuki is a lightweight third-party app with no affiliation with DJI. You do not need DJI Mimo, an account or a Wi-Fi pairing — just a USB cable. With no feed and no editor, all you do is pick files and export, so importing itself takes fewer steps than in the official app."
+      : "Hikkonuki is a lightweight third-party app with no affiliation with Insta360. You do not need the official Insta360 app, an account or a Wi-Fi pairing — just a USB cable. With no feed and no editor, all you do is pick files and export, so importing itself takes fewer steps than in the official app.",
+    trust:
+      "Free, with no ads, no account and no permission to use the internet. This button links to Hikkonuki’s official Google Play listing (package: app.hikkonuki.android). Nothing is downloaded from this site.",
   },
   ja: {
     steps: "USB接続から取り込みまでの手順",
@@ -43,6 +52,14 @@ const t = {
     caption: "スマホに保存したいファイルを選びます。",
     help: "USB取り込みとフォルダ選択について",
     install: "Google PlayでHikkonukiを入手",
+    noticeTitle: isDji
+      ? "これは公式アプリ「DJI Mimo」の手順ではありません"
+      : "これはInsta360公式アプリの手順ではありません",
+    noticeBody: isDji
+      ? "HikkonukiはDJIとは関係のないサードパーティ製の軽量アプリです。DJI Mimoを入れたり、アカウント登録やWi-Fi接続をしたりしなくても、USBケーブルでつなぐだけで取り込めます。おすすめフィードも編集機能もない分、やることは「選んでエクスポート」だけで、取り込みだけなら公式アプリより速くシンプルに済みます。"
+      : "HikkonukiはInsta360とは関係のないサードパーティ製の軽量アプリです。Insta360公式アプリを入れたり、アカウント登録やWi-Fi接続をしたりしなくても、USBケーブルでつなぐだけで取り込めます。おすすめフィードも編集機能もない分、やることは「選んでエクスポート」だけで、取り込みだけなら公式アプリより速くシンプルに済みます。",
+    trust:
+      "無料で、広告もアカウント登録もなく、インターネットに接続する権限も持っていません。このボタンはGoogle Playの公式配布ページ（パッケージ名: app.hikkonuki.android）へのリンクです。このサイトから直接アプリをダウンロードさせることはありません。",
   },
 }[lang];
 ---
@@ -50,7 +67,18 @@ const t = {
 <Layout lang={lang} path={path} title={title} description={description}>
   <h1>{title}</h1>
   <p class="lead">{intro}</p>
-  <p><a href={playUrl}>{t.install}</a></p>
+
+  <aside class="notice">
+    <strong>{t.noticeTitle}</strong>
+    <p>{t.noticeBody}</p>
+  </aside>
+
+  <div class="install">
+    <a class="play-badge" href={playUrl}>
+      <img src={`${base}play-badge/${lang}.png`} width="646" height="192" alt={t.install} />
+    </a>
+    <p class="note">{t.trust}</p>
+  </div>
 
   <div class="cols">
     <div>
@@ -82,4 +110,16 @@ const t = {
 <style>
   .steps { padding-inline-start: 1.5em; }
   .steps li + li { margin-top: 8px; }
+  .notice {
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent-ink);
+    background: var(--wash);
+    padding: 14px 16px;
+    margin: 20px 0 0;
+    max-width: 44em;
+  }
+  .notice strong { display: block; margin-bottom: 4px; }
+  .notice p { margin: 0; }
+  .install { margin: 16px 0 4px; }
+  .install .note { margin-top: 8px; max-width: 44em; }
 </style>
