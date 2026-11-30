@@ -5,7 +5,7 @@ English | [日本語](README.ja.md)
 [Official website and USB import guides](https://yusukeiwaki.github.io/hikkonuki/)
 
 An Android app that pulls photos and videos off an Osmo Pocket 4P or Insta360 Ace Pro 2 over **USB**.
-Plug the camera into the phone, pick what you want, and export: videos are converted to 2K HEVC, photos are copied as they are, and everything lands in `DCIM/Hikkonuki`, where Google Photos picks it up.
+Plug the camera into the phone, pick what you want, and export: videos are converted to 2K HEVC, photos are copied without re-encoding, and everything lands in `DCIM/Hikkonuki`, where Google Photos picks it up.
 
 - Package: `app.hikkonuki.android`
 - Languages: English (default), Japanese, Chinese (Simplified and Traditional), Korean. The app follows the device language, or the per-app language chosen in system settings (Android 13+).
@@ -37,6 +37,8 @@ The container date (UTC) is compared with the timestamp in the file name (the ca
 
 Android's media scanner, and so the order in Google Photos, takes a video's date from inside the file, which is why it is written before the file is published.
 
+For DJI JPEGs, the exported copy records the capture time and offset in EXIF. The Android device's time zone fills in missing offsets and resolves UTC timestamps that can be matched to the camera's local time in the filename.
+
 ## Structure
 
 The screens and the export logic do not know about each other. Screens render the lists exposed by `ExportController` (`jobs`, `batches`) and send commands.
@@ -67,7 +69,7 @@ How it copes with interruptions:
 
 ## Reading the camera
 
-The camera's `DCIM` folder is granted once through the system folder picker. Grants are remembered per SD card, so a second camera also only asks the first time. No storage permission is used.
+Grant access to the camera's `DCIM` folder or one of its subfolders through the system folder picker. Hikkonuki remembers the last folder selected for each camera model and reopens it on reconnect. If you change SD cards, Android may ask you to grant folder access again. No storage permission is used.
 
 ## Languages
 

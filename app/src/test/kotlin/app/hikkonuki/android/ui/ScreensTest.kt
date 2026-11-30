@@ -95,21 +95,29 @@ class ScreensTest {
 
     @Test
     fun knownFolderWithNothingInItOffersAnotherOne() {
-        browser(BrowserUiState(usbConnected = true, loading = false, watchedFolders = listOf("content://tree/1")))
+        browser(BrowserUiState(usbConnected = true, loading = false, hasSavedFolder = true))
         compose.onNodeWithText("前回のフォルダに写真や動画が見つかりませんでした").assertIsDisplayed()
         compose.onNodeWithText("別のUSBフォルダを選ぶ").assertIsDisplayed()
     }
 
     @Test
+    fun folderPickerIsAvailableWhileTheSavedFolderIsLoading() {
+        browser(BrowserUiState(usbConnected = true, loading = true, hasSavedFolder = true))
+        compose.onNodeWithTag("loading").assertIsDisplayed()
+        compose.onNodeWithTag("pickFolderButton").performClick()
+        assertEquals(listOf("pick"), events)
+    }
+
+    @Test
     fun actionBarHasLayoutRefreshAndMenu() {
-        browser(loaded(video, photo))
+        browser(loaded(video, photo).copy(hasSavedFolder = true))
         compose.onNodeWithTag("layoutToggle").performClick()
         compose.onNodeWithContentDescription("再読み込み").performClick()
         compose.onNodeWithContentDescription("メニュー").performClick()
-        // The folder picker is only offered when there is nothing to show.
-        compose.onAllNodesWithText("USBフォルダを開く").assertCountEquals(0)
+        compose.onNodeWithText("別のUSBフォルダを選ぶ").performClick()
+        compose.onNodeWithContentDescription("メニュー").performClick()
         compose.onNodeWithText("エクスポート状況").performClick()
-        assertEquals(listOf("layout", "refresh", "exports"), events)
+        assertEquals(listOf("layout", "refresh", "pick", "exports"), events)
     }
 
     @Test

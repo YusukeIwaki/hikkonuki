@@ -3,6 +3,7 @@ package app.hikkonuki.android.platform
 import android.content.Context
 import android.content.Intent
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -29,11 +30,8 @@ import java.util.TimeZone
 /**
  * Finds photos and videos on a camera attached as USB mass storage.
  *
- * Files are read through a folder the user granted once with the system picker. That is
- * the one route that works for every camera (the Osmo Pocket's composite USB device mounts
- * as a volume MediaStore never indexes) and it needs no storage permission. Grants are per
- * SD card and all of them are kept, so plugging in either camera shows its files without
- * asking again.
+ * Android keeps the read grants for folders selected in the system picker. The app
+ * remembers which of those folders was last selected for each USB camera model.
  *
  * Listing reads only directory entries. Dates shown in the list come from the file name
  * (both cameras put the capture time there); anything that needs the file opened is left
@@ -41,6 +39,25 @@ import java.util.TimeZone
  */
 class UsbMediaLibrary(private val context: Context, private val source: AndroidSource) : MediaLibrary {
     private val resolver get() = context.contentResolver
+    private val folders = context.getSharedPreferences("camera_folders", Context.MODE_PRIVATE)
+
+    private fun usbDevices() = context.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
+
+    private fun camera(devices: Collection<UsbDevice>): UsbDevice? = devices.singleOrNull { device ->
+        device.deviceClass == UsbConstants.USB_CLASS_MASS_STORAGE ||
+            (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
+    }
+
+    private fun UsbDevice.modelKey() = "$vendorId:$productId"
+
+    private fun mountedVolumes() = context.getSystemService(StorageManager::class.java)?.storageVolumes.orEmpty()
+        .filter { it.isRemovable && (it.state == Environment.MEDIA_MOUNTED || it.state == Environment.MEDIA_MOUNTED_READ_ONLY) }
+
+    private fun Uri.externalStorageId(): String? =
+        takeIf { it.authority == EXTERNAL_STORAGE_AUTHORITY }?.let(DocumentsContract::getTreeDocumentId)
+
+    private fun savedFolder(camera: UsbDevice?): Uri? =
+        camera?.let { folders.getString(it.modelKey(), null) }?.let(Uri::parse)
 
     private fun grantedTrees(): List<Uri> = resolver.persistedUriPermissions
         .filter { it.isReadPermission && runCatching { DocumentsContract.isTreeUri(it.uri) }.getOrDefault(false) }
@@ -52,32 +69,51 @@ class UsbMediaLibrary(private val context: Context, private val source: AndroidS
         resolver.query(root, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } == true
     }.getOrDefault(false)
 
-    override suspend fun isConnected(): Boolean = withContext(Dispatchers.IO) { connected() }
-
-    private fun connected(): Boolean {
-        val usbAttached = context.getSystemService(UsbManager::class.java)?.deviceList?.isNotEmpty() == true
-        val removableMounted = context.getSystemService(StorageManager::class.java)?.storageVolumes
-            ?.any { it.isRemovable && it.state == Environment.MEDIA_MOUNTED } == true
-        return usbAttached || removableMounted || grantedTrees().any(::treeReadable) || inboxFiles().isNotEmpty()
+    override suspend fun isConnected(): Boolean = withContext(Dispatchers.IO) {
+        usbDevices().isNotEmpty() || mountedVolumes().isNotEmpty() || inboxFiles().isNotEmpty() || grantedTrees().any(::treeReadable)
     }
 
     override suspend fun load(): LibrarySnapshot = withContext(Dispatchers.IO) {
+        val devices = usbDevices()
+        val camera = camera(devices)
+        val volumes = mountedVolumes()
+        val volumeIds = volumes.mapNotNull { it.uuid }
         val trees = grantedTrees()
-        if (!connected()) return@withContext LibrarySnapshot(false, emptyList(), trees.map(Uri::toString))
+        val saved = savedFolder(camera)
+        val candidates = if (saved != null) {
+            trees.filter { it == saved }
+        } else if (camera == null) {
+            trees
+        } else {
+            // Older installs only stored SAF grants. Reuse the latest readable grant for
+            // a mounted card without borrowing a folder already assigned to another model.
+            val assigned = folders.all.values.toSet()
+            trees.filter { tree ->
+                val volumeId = tree.externalStorageId()?.substringBefore(':')
+                tree.toString() !in assigned && volumeIds.any { it.equals(volumeId, ignoreCase = true) }
+            }
+        }
+        val tree = candidates.firstOrNull(::treeReadable)
+        val inbox = inboxFiles()
+        val connected = devices.isNotEmpty() || volumes.isNotEmpty() || tree != null || inbox.isNotEmpty()
         val zone = ZoneId.systemDefault()
         val items = LinkedHashMap<String, MediaItem>()
-        for (tree in trees.filter(::treeReadable)) {
+        if (tree != null) {
             runCatching { scanTree(tree, DocumentsContract.getTreeDocumentId(tree), 0, zone, items) }
         }
-        inboxFiles().forEach { file -> fileItem(file, "USB (inbox)", zone)?.let { items.putIfAbsent(it.id, it) } }
+        inbox.forEach { file -> fileItem(file, "USB (inbox)", zone)?.let { items.putIfAbsent(it.id, it) } }
         // The same file can be reported by more than one route; name + size identifies it.
         val seen = HashSet<String>()
         val unique = items.values.filter { seen.add(it.toRequest().fileKey) }
         LibrarySnapshot(
-            connected = true,
+            connected = connected,
             items = unique.sortedWith(compareByDescending<MediaItem> { it.dateTakenMillis ?: 0L }.thenBy { it.displayName }),
-            watchedFolders = trees.map(Uri::toString),
-            deviceName = deviceName(),
+            watchedFolders = candidates.map(Uri::toString),
+            deviceName = deviceName(camera ?: devices.firstOrNull()) ?: volumes.firstOrNull()?.let {
+                runCatching { it.getDescription(context) }.getOrNull()?.takeIf(String::isNotBlank)
+            },
+            hasSavedFolder = saved != null || tree != null,
+            waitingForStorage = camera != null && candidates.isNotEmpty() && tree == null,
         )
     }
 
@@ -85,19 +121,8 @@ class UsbMediaLibrary(private val context: Context, private val source: AndroidS
      * The attached camera's own name: the USB product string of the device that offers
      * mass storage, or failing that the label Android shows for the mounted volume.
      */
-    private fun deviceName(): String? {
-        val devices = context.getSystemService(UsbManager::class.java)?.deviceList?.values.orEmpty()
-        val storage = devices.firstOrNull { device ->
-            device.deviceClass == UsbConstants.USB_CLASS_MASS_STORAGE ||
-                (0 until device.interfaceCount).any { device.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
-        } ?: devices.firstOrNull()
-        val fromUsb = storage?.let { runCatching { DeviceName.of(it.manufacturerName, it.productName) }.getOrNull() }
-        if (fromUsb != null) return fromUsb
-        return context.getSystemService(StorageManager::class.java)?.storageVolumes
-            ?.firstOrNull { it.isRemovable && it.state == Environment.MEDIA_MOUNTED }
-            ?.let { runCatching { it.getDescription(context) }.getOrNull() }
-            ?.takeIf { it.isNotBlank() }
-    }
+    private fun deviceName(device: UsbDevice?): String? =
+        device?.let { runCatching { DeviceName.of(it.manufacturerName, it.productName) }.getOrNull() }
 
     private fun kindOf(name: String): MediaKind? {
         // "._" files are macOS resource forks; LRV are the cameras' low-resolution proxies.
@@ -202,31 +227,38 @@ class UsbMediaLibrary(private val context: Context, private val source: AndroidS
     override suspend fun exists(item: MediaItem): Boolean = withContext(Dispatchers.IO) { source.exists(item.id) }
 
     /**
-     * The system folder picker, opened at DCIM on the attached camera so granting access
-     * is a single tap on "use this folder".
+     * Open the picker at the saved folder, or at DCIM for a camera new to the app.
      */
     override fun folderPickerIntent(): Intent {
-        val volume = context.getSystemService(StorageManager::class.java)?.storageVolumes
-            ?.firstOrNull { it.isRemovable && it.uuid != null && it.state == Environment.MEDIA_MOUNTED }
+        val saved = savedFolder(camera(usbDevices()))
+        val documentId = saved?.externalStorageId()
+        val volumes = mountedVolumes().filter { it.uuid != null }
+        val volume = volumes.firstOrNull { it.uuid.equals(documentId?.substringBefore(':'), ignoreCase = true) }
+            ?: volumes.firstOrNull()
         val intent = volume?.let { runCatching { it.createOpenDocumentTreeIntent() }.getOrNull() } ?: Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        val initialUri = when {
+            saved != null && (documentId == null || volume == null) ->
+                DocumentsContract.buildDocumentUri(saved.authority, DocumentsContract.getTreeDocumentId(saved))
+            volume != null -> {
+                val path = documentId?.substringAfter(':', "DCIM") ?: "DCIM"
+                DocumentsContract.buildDocumentUri(EXTERNAL_STORAGE_AUTHORITY, "${volume.uuid}:$path")
+            }
+            else -> null
+        }
         return intent.apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            if (volume != null) {
-                // Must be a document URI: DocumentsUI ignores a bare tree URI here.
-                putExtra(
-                    DocumentsContract.EXTRA_INITIAL_URI,
-                    DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "${volume.uuid}:DCIM"),
-                )
-            }
+            initialUri?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }
     }
 
     override fun rememberFolder(uri: Uri): Boolean = runCatching {
         check(DocumentsContract.isTreeUri(uri))
         resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        camera(usbDevices())?.let { folders.edit().putString(it.modelKey(), uri.toString()).apply() }
     }.isSuccess
 
     private companion object {
         const val MAX_DEPTH = 4
+        const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
     }
 }

@@ -183,7 +183,7 @@ class ScreenCatalogTest {
             }
         }
         val connected = BrowserUiState(usbConnected = true, loading = false)
-        val withMedia = connected.copy(items = items, deviceName = "Insta360 Ace Pro 2", watchedFolders = listOf("x"))
+        val withMedia = connected.copy(items = items, deviceName = "Insta360 Ace Pro 2", hasSavedFolder = true)
 
         for (tag in listOf("en", "ja", "zh-CN", "zh-TW", "ko")) {
             useLanguage(tag)
@@ -192,7 +192,7 @@ class ScreenCatalogTest {
             shoot("01_no_camera")
             show { Browser(connected) }
             shoot("02_no_media_first_time")
-            show { Browser(connected.copy(watchedFolders = listOf("x"))) }
+            show { Browser(connected.copy(hasSavedFolder = true)) }
             shoot("03_no_media_in_saved_folder")
             show { Browser(connected.copy(folderPermissionError = true)) }
             shoot("04_folder_permission_error")

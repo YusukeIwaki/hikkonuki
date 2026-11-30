@@ -202,7 +202,7 @@ fun BrowserScreen(
                                 )
                                 if (state.canPickFolder) {
                                     DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.open_usb_folder)) },
+                                        text = { Text(stringResource(if (state.hasSavedFolder) R.string.choose_another_usb_folder else R.string.open_usb_folder)) },
                                         onClick = { menuExpanded = false; onPickFolder() },
                                         leadingIcon = { Icon(Icons.Filled.FolderOpen, contentDescription = null) },
                                     )
@@ -250,21 +250,25 @@ fun BrowserScreen(
         )
         Box(modifier = Modifier.fillMaxSize().then(if (showingMedia) Modifier else Modifier.padding(padding))) {
             when {
-                state.loading -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).testTag("loading"))
+                state.loading && !state.usbConnected -> CircularProgressIndicator(modifier = Modifier.align(Alignment.Center).testTag("loading"))
                 !state.usbConnected -> UsbDisconnectedPlaceholder()
                 state.items.isEmpty() -> Column(
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        stringResource(if (state.hasSavedFolder) R.string.no_media_in_saved_folder_title else R.string.no_media_title),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        stringResource(if (state.hasSavedFolder) R.string.no_media_in_saved_folder_body else R.string.no_media_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    if (state.loading) {
+                        CircularProgressIndicator(modifier = Modifier.testTag("loading"))
+                    } else {
+                        Text(
+                            stringResource(if (state.hasSavedFolder) R.string.no_media_in_saved_folder_title else R.string.no_media_title),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            stringResource(if (state.hasSavedFolder) R.string.no_media_in_saved_folder_body else R.string.no_media_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                     if (state.folderPermissionError) {
                         Text(
                             stringResource(R.string.folder_permission_error),

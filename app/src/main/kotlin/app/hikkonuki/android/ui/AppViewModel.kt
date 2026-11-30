@@ -30,11 +30,11 @@ data class BrowserUiState(
     val folderPermissionError: Boolean = false,
     /** The attached camera's name; null while nothing is attached or it has none. */
     val deviceName: String? = null,
+    val hasSavedFolder: Boolean = false,
 ) {
     val selectionMode: Boolean get() = selectedIds.isNotEmpty()
     val selectedItems: List<MediaItem> get() = items.filter { it.id in selectedIds }
-    val canPickFolder: Boolean get() = usbConnected && !loading && items.isEmpty()
-    val hasSavedFolder: Boolean get() = watchedFolders.isNotEmpty()
+    val canPickFolder: Boolean get() = usbConnected
 }
 
 /**
@@ -76,7 +76,7 @@ class AppViewModel(private val library: MediaLibrary, private val exports: Expor
                 val ids = items.mapTo(HashSet()) { it.id }
                 // Android announces the USB device a few seconds before its storage is readable.
                 val waitingForStorage = snapshot.connected && items.isEmpty() &&
-                    snapshot.watchedFolders.isNotEmpty() && mountRetries < MAX_MOUNT_RETRIES
+                    snapshot.waitingForStorage && mountRetries < MAX_MOUNT_RETRIES
                 _state.update {
                     it.copy(
                         usbConnected = snapshot.connected, loading = waitingForStorage, items = items,
@@ -84,6 +84,7 @@ class AppViewModel(private val library: MediaLibrary, private val exports: Expor
                         selectedIds = it.selectedIds intersect ids,
                         watchedFolders = snapshot.watchedFolders,
                         deviceName = snapshot.deviceName.takeIf { snapshot.connected },
+                        hasSavedFolder = snapshot.hasSavedFolder,
                     )
                 }
                 initialLoadDone = true

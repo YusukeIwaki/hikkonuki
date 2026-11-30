@@ -31,10 +31,12 @@ data class MediaDetails(val width: Int, val height: Int, val durationMillis: Lon
 data class LibrarySnapshot(
     val connected: Boolean,
     val items: List<MediaItem>,
-    /** Folders the user has granted; watched for the camera coming back. */
+    /** Granted folders that could belong to the current connection. */
     val watchedFolders: List<String> = emptyList(),
     /** What the attached camera calls itself, when it says. */
     val deviceName: String? = null,
+    val hasSavedFolder: Boolean = false,
+    val waitingForStorage: Boolean = false,
 )
 
 /** What the screens need from the camera side. Implemented over USB storage on a device. */

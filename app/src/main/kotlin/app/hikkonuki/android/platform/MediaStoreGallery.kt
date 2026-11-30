@@ -15,6 +15,7 @@ import app.hikkonuki.android.core.GalleryEntry
 import app.hikkonuki.android.core.MediaKind
 import app.hikkonuki.android.core.PendingEntry
 import java.io.File
+import java.time.ZoneId
 
 /**
  * Imports land in DCIM/Hikkonuki, where Google Photos picks them up.
@@ -24,7 +25,10 @@ import java.io.File
  * file stays hidden from other apps until it is complete. Publishing makes the system
  * scan it, which is when the date inside the file becomes the gallery date.
  */
-class MediaStoreGallery(private val context: Context) : Gallery {
+class MediaStoreGallery(
+    private val context: Context,
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+) : Gallery {
     private val resolver get() = context.contentResolver
 
     private fun collection(kind: MediaKind): Uri =
@@ -64,6 +68,7 @@ class MediaStoreGallery(private val context: Context) : Gallery {
             override val file = File(path)
 
             override fun publish(): GalleryEntry {
+                if (kind == MediaKind.PHOTO) DjiPhotoMetadata.stamp(file, displayName, zone())
                 val size = file.length()
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                 return GalleryEntry(uri.toString(), size)

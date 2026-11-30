@@ -5,6 +5,7 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.util.Log
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.hikkonuki.android.DeviceSupport.context
 import app.hikkonuki.android.core.ExportEngine
@@ -52,7 +53,7 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class ExportPipelineTest {
     private val source = AndroidSource(context)
-    private val gallery = MediaStoreGallery(context)
+    private val gallery = MediaStoreGallery(context) { ZoneId.of("Asia/Tokyo") }
     private val direct10 = DirectVideoTranscoder(source, tenBit = true)
     private val direct8 = DirectVideoTranscoder(source, tenBit = false)
     private val media3 = Media3VideoTranscoder(context, source)
@@ -202,10 +203,48 @@ class ExportPipelineTest {
     @Test
     fun photoIsCopiedUnchanged() {
         val input = DeviceSupport.installAsset("photo.jpg", "DJI_20261107113403_0001_D.JPG")
+        ExifInterface(input).apply {
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:11:07 11:34:03")
+            setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, "+02:00")
+            saveAttributes()
+        }
         val job = export(input, MediaKind.PHOTO)
         assertEquals(job.errorMessage, ExportStatus.COMPLETED, job.status)
         val output = DeviceSupport.published(input.name, MediaKind.PHOTO)!!
         assertArrayEquals(input.readBytes(), File(output.path).readBytes())
+    }
+
+    @Test
+    fun djiPhotosArePublishedWithAnExplicitCaptureOffset() {
+        val dates = listOf(
+            null to null,
+            "2026:11:07 11:34:03" to null,
+            "2026:11:07 11:34:03" to "+00:00",
+            "2026:11:07 02:34:03" to "+00:00",
+        )
+        for ((index, dateAndOffset) in dates.withIndex()) {
+            val (date, offset) = dateAndOffset
+            val input = DeviceSupport.installAsset("photo.jpg", "DJI_20261107113403_000${index + 1}_D.JPG")
+            ExifInterface(input).apply {
+                setAttribute(ExifInterface.TAG_DATETIME, null)
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, date)
+                setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, offset)
+                setAttribute(ExifInterface.TAG_MODEL, "Osmo Pocket test")
+                saveAttributes()
+            }
+            val sourceBytes = input.readBytes()
+            val job = export(input, MediaKind.PHOTO)
+            assertEquals(job.errorMessage, ExportStatus.COMPLETED, job.status)
+
+            val output = DeviceSupport.published(input.name, MediaKind.PHOTO)!!
+            val exif = ExifInterface(output.path)
+            assertEquals("2026:11:07 11:34:03", exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+            assertEquals("+09:00", exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL))
+            assertEquals("Osmo Pocket test", exif.getAttribute(ExifInterface.TAG_MODEL))
+            assertEquals(Instant.parse("2026-11-07T02:34:03Z").toEpochMilli(), output.dateTakenMillis)
+            assertEquals(output.size, job.outputSizeBytes)
+            assertArrayEquals(sourceBytes, input.readBytes())
+        }
     }
 
     @Test

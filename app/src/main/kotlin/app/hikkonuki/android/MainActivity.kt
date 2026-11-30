@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -114,7 +116,10 @@ fun HikkonukiApp(viewModel: AppViewModel, openExportsSignal: Int = 0, showBrowse
     val batches by viewModel.exportBatches.collectAsStateWithLifecycle()
 
     LaunchedEffect(showBrowserSignal) {
-        if (showBrowserSignal > 0) navController.popBackStack(Routes.BROWSER, inclusive = false)
+        if (showBrowserSignal > 0) {
+            navController.popBackStack(Routes.BROWSER, inclusive = false)
+            viewModel.onUsbChanged()
+        }
     }
 
     LaunchedEffect(openExportsSignal) {
@@ -144,8 +149,18 @@ fun HikkonukiApp(viewModel: AppViewModel, openExportsSignal: Int = 0, showBrowse
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
     }
 
-    // Some cameras mount without any MEDIA_MOUNTED broadcast; the documents provider
-    // notifies observers of a granted folder when its volume appears.
+    // A volume can mount after the USB attach, including on a camera with no grant yet.
+    DisposableEffect(context, viewModel) {
+        val storage = context.getSystemService(StorageManager::class.java)
+        val callback = object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) {
+                if (volume.isRemovable) viewModel.onUsbChanged()
+            }
+        }
+        storage?.registerStorageVolumeCallback(context.mainExecutor, callback)
+        onDispose { storage?.unregisterStorageVolumeCallback(callback) }
+    }
+
     DisposableEffect(context, state.watchedFolders) {
         val resolver = context.contentResolver
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

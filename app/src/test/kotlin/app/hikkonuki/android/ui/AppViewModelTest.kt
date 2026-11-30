@@ -34,8 +34,8 @@ class AppViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun connected(vararg items: MediaItem, folders: List<String> = emptyList()) {
-        library.snapshot = LibrarySnapshot(true, items.toList(), folders)
+    private fun connected(vararg items: MediaItem, folders: List<String> = emptyList(), mounting: Boolean = false) {
+        library.snapshot = LibrarySnapshot(true, items.toList(), folders, hasSavedFolder = folders.isNotEmpty(), waitingForStorage = mounting)
     }
 
     @Test
@@ -155,11 +155,12 @@ class AppViewModelTest {
 
     @Test
     fun waitingForAKnownCameraShowsOneSteadySpinnerNotABlinkPerRetry() = runTest(dispatcher) {
-        connected(folders = listOf("content://tree/1"))
+        connected(folders = listOf("content://tree/1"), mounting = true)
         val viewModel = AppViewModel(library, exports)
         val screens = recordScreens(viewModel)
         runCurrent()
         assertTrue(viewModel.state.value.loading)
+        assertTrue(viewModel.state.value.canPickFolder)
         advanceTimeBy(AppViewModel.MOUNT_RETRY_MILLIS * 3 + 1)
         assertEquals(4, library.loads)
         connected(video, folders = listOf("content://tree/1"))
@@ -173,14 +174,25 @@ class AppViewModelTest {
     }
 
     @Test
-    fun givesUpWaitingAndThenOffersTheFolderPicker() = runTest(dispatcher) {
-        connected(folders = listOf("content://tree/1"))
+    fun stopsRetryingIfTheSavedFolderNeverBecomesReadable() = runTest(dispatcher) {
+        connected(folders = listOf("content://tree/1"), mounting = true)
         val viewModel = AppViewModel(library, exports)
         val screens = recordScreens(viewModel)
         advanceUntilIdle()
         assertEquals(1 + AppViewModel.MAX_MOUNT_RETRIES, library.loads)
         assertTrue(viewModel.state.value.canPickFolder)
         assertEquals(listOf("spinner", "pick folder"), screens)
+    }
+
+    @Test
+    fun readableButEmptySavedFolderOffersThePickerImmediately() = runTest(dispatcher) {
+        connected(folders = listOf("content://tree/1"))
+        val viewModel = AppViewModel(library, exports)
+        advanceUntilIdle()
+        assertEquals(1, library.loads)
+        assertTrue(viewModel.state.value.hasSavedFolder)
+        assertTrue(viewModel.state.value.canPickFolder)
+        assertFalse(viewModel.state.value.loading)
     }
 
     @Test
@@ -217,7 +229,7 @@ class AppViewModelTest {
         val viewModel = AppViewModel(library, exports)
         val screens = recordScreens(viewModel)
         advanceUntilIdle()
-        connected(folders = listOf("content://tree/1"))
+        connected(folders = listOf("content://tree/1"), mounting = true)
         viewModel.onUsbChanged()
         advanceTimeBy(AppViewModel.MOUNT_RETRY_MILLIS * 2 + 1)
         // The system reports the attach more than once while the storage is still mounting.
@@ -230,7 +242,7 @@ class AppViewModelTest {
 
     @Test
     fun unpluggingWhileWaitingStopsTheSpinner() = runTest(dispatcher) {
-        connected(folders = listOf("content://tree/1"))
+        connected(folders = listOf("content://tree/1"), mounting = true)
         val viewModel = AppViewModel(library, exports)
         val screens = recordScreens(viewModel)
         advanceTimeBy(AppViewModel.MOUNT_RETRY_MILLIS * 2 + 1)
