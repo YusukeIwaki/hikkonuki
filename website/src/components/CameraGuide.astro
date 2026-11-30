@@ -16,6 +16,7 @@ const { lang, path, title, description, intro, connection } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
 const root = lang === "ja" ? `${base}ja/` : base;
 const isDji = path === "osmo-pocket/";
+const brand = isDji ? "DJI" : "Insta360";
 const t = {
   en: {
     steps: "Connect, select, and export",
@@ -31,13 +32,13 @@ const t = {
     help: "USB import and folder access",
     install: "Get Hikkonuki on Google Play",
     noticeTitle: isDji
-      ? "This is not a guide for the official DJI Mimo app"
-      : "This is not a guide for the official Insta360 app",
-    noticeBody: isDji
-      ? "Hikkonuki is a lightweight third-party app with no affiliation with DJI. You do not need DJI Mimo, an account or a Wi-Fi pairing — just a USB cable. With no feed and no editor, all you do is pick files and export, so importing itself takes fewer steps than in the official app."
-      : "Hikkonuki is a lightweight third-party app with no affiliation with Insta360. You do not need the official Insta360 app, an account or a Wi-Fi pairing — just a USB cable. With no feed and no editor, all you do is pick files and export, so importing itself takes fewer steps than in the official app.",
-    trust:
-      "Free, with no ads, no account and no permission to use the internet. This button links to Hikkonuki’s official Google Play listing (package: app.hikkonuki.android). Nothing is downloaded from this site.",
+      ? "This is not a guide to DJI Mimo, DJI’s official app"
+      : "This is not a guide to the official Insta360 app",
+    noticeBody: `This page is about Hikkonuki, a third-party app. It isn’t made by ${brand} and isn’t affiliated with them.`,
+    pitch:
+      "Hikkonuki is a small app for copying the camera’s files to your phone, and nothing else. Plug in the cable and the file list opens. Pick what you want and tap Export. If you just want your footage on your phone at a size that’s easy to share, it’s quicker than going through the official app.",
+    badgeAlt: "Get it on Google Play",
+    trust: "Free, no ads, no account.",
   },
   ja: {
     steps: "USB接続から取り込みまでの手順",
@@ -54,12 +55,12 @@ const t = {
     install: "Google PlayでHikkonukiを入手",
     noticeTitle: isDji
       ? "これは公式アプリ「DJI Mimo」の手順ではありません"
-      : "これはInsta360公式アプリの手順ではありません",
-    noticeBody: isDji
-      ? "HikkonukiはDJIとは関係のないサードパーティ製の軽量アプリです。DJI Mimoを入れたり、アカウント登録やWi-Fi接続をしたりしなくても、USBケーブルでつなぐだけで取り込めます。おすすめフィードも編集機能もない分、やることは「選んでエクスポート」だけで、取り込みだけなら公式アプリより速くシンプルに済みます。"
-      : "HikkonukiはInsta360とは関係のないサードパーティ製の軽量アプリです。Insta360公式アプリを入れたり、アカウント登録やWi-Fi接続をしたりしなくても、USBケーブルでつなぐだけで取り込めます。おすすめフィードも編集機能もない分、やることは「選んでエクスポート」だけで、取り込みだけなら公式アプリより速くシンプルに済みます。",
-    trust:
-      "無料で、広告もアカウント登録もなく、インターネットに接続する権限も持っていません。このボタンはGoogle Playの公式配布ページ（パッケージ名: app.hikkonuki.android）へのリンクです。このサイトから直接アプリをダウンロードさせることはありません。",
+      : "これは公式アプリ「Insta360」の手順ではありません",
+    noticeBody: `このページで説明しているのは、サードパーティ製アプリ「Hikkonuki」での取り込み方です。Hikkonukiは${brand}の製品ではなく、${brand}との提携もありません。`,
+    pitch:
+      "Hikkonukiは、カメラの中身をスマホに取り込むだけの小さなアプリです。ケーブルをさすと一覧が開くので、あとは選んでエクスポートするだけ。撮った動画をシェアしやすいサイズに落としてスマホに移したいだけなら、公式アプリより手早く済みます。",
+    badgeAlt: "Google Play で手に入れよう",
+    trust: "無料・広告なし・アカウント登録不要",
   },
 }[lang];
 ---
@@ -73,14 +74,19 @@ const t = {
     <p>{t.noticeBody}</p>
   </aside>
 
+  <p class="pitch">{t.pitch}</p>
+
   <div class="install">
     <a class="play-badge" href={playUrl}>
-      <img src={`${base}play-badge/${lang}.png`} width="646" height="192" alt={t.install} />
+      <img src={`${base}play-badge/${lang}.svg`} width="180" height="53" alt={t.badgeAlt} />
     </a>
-    <p class="note">{t.trust}</p>
+    <p>
+      <a href={playUrl}>{t.install}</a>
+      <span class="note">{t.trust}</span>
+    </p>
   </div>
 
-  <div class="cols">
+  <div class="cols guide">
     <div>
       <h2>{t.steps}</h2>
       <p>{t.requirements}</p>
@@ -92,14 +98,15 @@ const t = {
         <li>{t.selectFolder} <code>DCIM</code>{lang === "ja" ? " フォルダへのアクセスを許可します。" : " folder."}</li>
         <li>{t.selectFiles}</li>
       </ol>
-
+    </div>
+    <DeviceFrame src={`${base}shots/${lang}/08_selection.webp`} alt={t.screenshot} caption={t.caption} />
+    <div class="rest">
       <h2>{t.sharing}</h2>
       <p>{t.output} <code>DCIM/Hikkonuki</code>{lang === "ja" ? " です。スマホのギャラリーを開いて共有できます。" : "."} {t.conversion}</p>
       <p><a href={`${root}video-slim/`}>{t.conversionLink}</a></p>
 
       <slot />
     </div>
-    <DeviceFrame src={`${base}shots/${lang}/08_selection.webp`} alt={t.screenshot} caption={t.caption} />
   </div>
 
   <div class="next">
@@ -120,6 +127,16 @@ const t = {
   }
   .notice strong { display: block; margin-bottom: 4px; }
   .notice p { margin: 0; }
-  .install { margin: 16px 0 4px; }
-  .install .note { margin-top: 8px; max-width: 44em; }
+  /* The screenshot sits beside the text on wide screens and right after the steps on narrow ones. */
+  .guide { grid-template-rows: auto 1fr; row-gap: 0; }
+  .guide > :global(:nth-child(2)) { grid-column: 2; grid-row: 1 / span 2; }
+  .guide > .rest { grid-column: 1; }
+  .rest h2:first-of-type { border-top: 1px solid var(--line); padding-top: 20px; }
+  @media (max-width: 760px) {
+    .guide > :global(:nth-child(2)) { grid-column: 1; grid-row: auto; margin-top: 20px; }
+  }
+  .pitch { max-width: 44em; margin: 16px 0 0; }
+  .install { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 16px 0 4px; }
+  .install p { margin: 0; }
+  .install .note { display: block; }
 </style>
